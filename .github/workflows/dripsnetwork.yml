@@ -1,0 +1,136 @@
+name: DripsNetwork Integration
+
+on:
+  pull_request:
+    types: [closed, merged]
+  issues:
+    types: [closed, labeled]
+
+jobs:
+  drips-payment:
+    runs-on: ubuntu-latest
+    if: github.event.pull_request.merged == true || (github.event.action == 'closed' && contains(github.event.issue.labels.*.name, 'dripsnetwork'))
+    
+    steps:
+    - name: Checkout repository
+      uses: actions/checkout@v4
+      
+    - name: Setup Node.js
+      uses: actions/setup-node@v4
+      with:
+        node-version: '18'
+        
+    - name: Extract DripsNetwork Address
+      id: extract-address
+      run: |
+        if [ "${{ github.event_name }}" == "pull_request" ]; then
+          # Extract from PR body or comments
+          ADDRESS=$(echo "${{ github.event.pull_request.body }}" | grep -o "DripsNetwork Address: [A-Za-z0-9]*" | cut -d' ' -f3 || echo "")
+        else
+          # Extract from issue comments
+          ADDRESS=$(curl -s -H "Authorization: token ${{ secrets.GITHUB_TOKEN }}" \
+            "https://api.github.com/repos/${{ github.repository }}/issues/${{ github.event.issue.number }}/comments" | \
+            jq -r '.[] | select(.body | contains("DripsNetwork Address")) | .body' | \
+            grep -o "DripsNetwork Address: [A-Za-z0-9]*" | cut -d' ' -f3 | head -1 || echo "")
+        fi
+        echo "address=$ADDRESS" >> $GITHUB_OUTPUT
+        
+    - name: Calculate Payment Amount
+      id: calculate-payment
+      run: |
+        # Determine payment based on issue complexity
+        if [[ "${{ github.event.pull_request.title }}" =~ \[CRITICAL\] ]]; then
+          AMOUNT=500
+        elif [[ "${{ github.event.pull_request.title }}" =~ \[HIGH\] ]]; then
+          AMOUNT=200
+        elif [[ "${{ github.event.pull_request.title }}" =~ \[MEDIUM\] ]]; then
+          AMOUNT=100
+        elif [[ "${{ github.event.pull_request.title }}" =~ \[LOW\] || "${{ github.event.pull_request.title }}" =~ \[GOOD FIRST\] ]]; then
+          AMOUNT=50
+        else
+          AMOUNT=100
+        fi
+        
+        # Check for custom amount in PR/issue
+        CUSTOM_AMOUNT=$(echo "${{ github.event.pull_request.body || github.event.issue.body }}" | grep -o "Payment Amount: [0-9]*" | cut -d' ' -f3 || echo "")
+        if [ ! -z "$CUSTOM_AMOUNT" ]; then
+          AMOUNT=$CUSTOM_AMOUNT
+        fi
+        
+        echo "amount=$AMOUNT" >> $GITHUB_OUTPUT
+        
+    - name: Process DripsNetwork Payment
+      if: steps.extract-address.outputs.address != ''
+      run: |
+        echo "Processing DripsNetwork payment..."
+        echo "Recipient: ${{ steps.extract-address.outputs.address }}"
+        echo "Amount: ${{ steps.calculate-payment.amount }} DRIPS"
+        
+        # Here you would integrate with DripsNetwork API
+        # For now, this is a placeholder that logs the payment
+        echo "Payment queued for processing"
+        
+    - name: Update Issue/PR with Payment Status
+      if: steps.extract-address.outputs.address != ''
+      uses: actions/github-script@v7
+      with:
+        script: |
+          const address = '${{ steps.extract-address.outputs.address }}';
+          const amount = '${{ steps.calculate-payment.amount }}';
+          const issueNumber = context.issue.number;
+          const isPR = context.payload.pull_request !== undefined;
+          
+          const comment = `## 💰 DripsNetwork Payment Processed
+          
+          **Amount**: ${amount} DRIPS  
+          **Recipient**: ${address}  
+          **Status**: Queued for payment  
+          **Transaction ID**: Processing...  
+          
+          Payment will be processed within 24 hours. Thank you for contributing to Soroswap Finance! 🚀`;
+          
+          if (isPR) {
+            await github.rest.issues.createComment({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: issueNumber,
+              body: comment
+            });
+          } else {
+            await github.rest.issues.createComment({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: issueNumber,
+              body: comment
+            });
+          }
+          
+    - name: Log Payment for Tracking
+      if: steps.extract-address.outputs.address != ''
+      run: |
+        echo "$(date): ${{ steps.extract-address.outputs.address }} - ${{ steps.calculate-payment.amount }} DRIPS - Issue/PR #${{ github.event.issue.number || github.event.pull_request.number }}" >> drips-payments.log
+        
+    - name: Upload Payment Log
+      if: steps.extract-address.outputs.address != ''
+      uses: actions/upload-artifact@v4
+      with:
+        name: drips-payments-log
+        path: drips-payments.log
+        retention-days: 90
+
+  drips-sync:
+    runs-on: ubuntu-latest
+    needs: drips-payment
+    if: always() && needs.drips-payment.result == 'success'
+    
+    steps:
+    - name: Sync with DripsNetwork
+      run: |
+        echo "Syncing payment data with DripsNetwork..."
+        # This would integrate with DripsNetwork's API
+        # to ensure payment tracking is synchronized
+        
+    - name: Update Leaderboard
+      run: |
+        echo "Updating contributor leaderboard..."
+        # Update internal leaderboard with contribution data

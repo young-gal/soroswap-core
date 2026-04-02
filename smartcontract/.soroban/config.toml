@@ -1,0 +1,8 @@
+[network]
+passphrase = "Test SDF Network ; September 2015"
+
+[accounts.default]
+secret = "SAAPYAPTTRZUXUR5L3J5ZG5WDW2CEOYU2W2J2K3D3XJQ5YQJQ5YQJQ5YQ"
+
+[deploy]
+network = "testnet"
